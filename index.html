@@ -215,6 +215,8 @@ function h(tag, props = {}, ...kids) {
   for (const c of kids.flat()) if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(String(c)));
   return el;
 }
+const rc = (el, ...k) => el.replaceChildren(...k.flat().filter(x => x != null && x !== false));
+const bereit = M => !!(M && M.kandidaten && KS.every(k => M.kandidaten[k]));
 function msg(t) { const m = h("div", { class: "msg", text: t }); document.body.append(m); setTimeout(() => m.remove(), 2600); }
 function demoHinweis() { return DB.demo ? h("div", { class: "demo", text: "Demo-Modus: Daten bleiben nur in diesem Browser. Zum Testen mehrere Tabs öffnen." }) : null; }
 function qr(text, size = 140) { const d = h("div", { class: "qr" }); try { new QRCode(d, { text, width: size, height: size }); } catch { d.textContent = text; } return d; }
@@ -241,7 +243,7 @@ function quartalsBerichte(M) { return Object.values(M?.berichte || {}).sort((a, 
 function ansichtSchueler() {
   let E = null, M = null, P = null, menge = 1, ich = localStorage.getItem("boersenspiel-id");
   DB.listen("spiel/einstellungen", v => { E = v; render(); });
-  DB.listen("spiel/markt", v => { M = v; render(); });
+  DB.listen("spiel/markt", v => { M = bereit(v) ? v : null; render(); });
   const meinListener = () => DB.listen(`spiel/spieler/${ich}`, v => {
     P = v;
     if (!v && ich && M) { localStorage.removeItem("boersenspiel-id"); ich = null; }
@@ -289,7 +291,7 @@ function ansichtSchueler() {
   }
 
   function render() {
-    app.replaceChildren(demoHinweis());
+    rc(app, demoHinweis());
     if (!E || !M) return app.append(h("div", { class: "card" }, h("h1", { text: "Börsenspiel" }), h("p", { class: "muted", text: "Warte, bis die Lehrkraft das Spiel startet …" })));
     if (!ich || !P) {
       const inp = h("input", { placeholder: "Spitzname (keine echten Namen!)", maxlength: 20 });
@@ -343,7 +345,7 @@ function ansichtSchueler() {
 /* ================= 5) KANDIDAT ================= */
 function ansichtKandidat() {
   let M = null, k = localStorage.getItem("boersenspiel-kandidat"), meine = null, unlisten = null, gehoerteFrage = null;
-  DB.listen("spiel/markt", v => { M = v; folgen(); render(); });
+  DB.listen("spiel/markt", v => { M = bereit(v) ? v : null; folgen(); render(); });
   function folgen() {
     const nr = M?.frageAktuell?.nr;
     if (!k || !nr || nr === gehoerteFrage) return;
@@ -356,7 +358,7 @@ function ansichtKandidat() {
     if (r == null) msg("Du hast schon geantwortet."); else msg("Antwort gespeichert – psst, nicht verraten!");
   }
   function render() {
-    app.replaceChildren(demoHinweis());
+    rc(app, demoHinweis());
     if (!M) return app.append(h("div", { class: "card" }, h("p", { class: "muted", text: "Warte auf das Spiel …" })));
     if (!k || !M.kandidaten[k]) {
       return app.append(h("div", { class: "card" }, h("h1", { text: "Ich bin Kandidat/in …" }),
@@ -382,10 +384,10 @@ function ansichtBeamer() {
   let E = null, M = null, S = {};
   app.parentElement.classList.add("beamer");
   DB.listen("spiel/einstellungen", v => { E = v; render(); });
-  DB.listen("spiel/markt", v => { M = v; render(); });
+  DB.listen("spiel/markt", v => { M = bereit(v) ? v : null; render(); });
   DB.listen("spiel/spieler", v => { S = v || {}; render(); });
   function render() {
-    app.replaceChildren(demoHinweis());
+    rc(app, demoHinweis());
     if (!E || !M) return app.append(h("div", { class: "card" }, h("h1", { text: "Börsenspiel" }), h("p", { class: "muted", text: "Warte auf die Lehrkraft …" })));
     const anleger = Object.keys(S).length;
     app.append(h("div", { class: "card row", style: "justify-content:space-between" },
@@ -426,10 +428,10 @@ function ansichtBeamer() {
 
 /* ================= 7) LEHRKRAFT ================= */
 function ansichtLehrer() {
-  let E = null, M = null, F = null, S = {}, A = {}, formsGebaut = false;
+  let E = null, M = null, F = null, S = {}, A = {}, formsGebaut = false, eingerichtet = false;
   const live = h("div"), forms = h("div");
-  DB.listen("spiel/einstellungen", v => { E = v; if (!v) einrichten(); render(); });
-  DB.listen("spiel/markt", v => { M = v; render(); });
+  DB.listen("spiel/einstellungen", v => { E = v; if (!v && !eingerichtet) { eingerichtet = true; einrichten(); } render(); });
+  DB.listen("spiel/markt", v => { M = bereit(v) ? v : null; render(); });
   DB.listen("spiel/fragen", v => { F = v; render(); });
   DB.listen("spiel/spieler", v => { S = v || {}; render(); });
   DB.listen("spiel/antworten", v => { A = v || {}; render(); });
@@ -480,7 +482,7 @@ function ansichtLehrer() {
     const einst = {}; felder.forEach(([k]) => einst[k] = h("input", { type: "number", step: "any", value: E[k] }));
     // Fragen
     const ta = h("textarea", {}); ta.value = frageListe().map(f => [f.text, ...f.optionen, ABC[f.richtig]].join(" ; ")).join("\n");
-    forms.replaceChildren(
+    rc(forms, 
       h("div", { class: "card" }, h("h2", { text: "Kandidaten (nur Spitznamen)" }), h("div", { class: "grid" }, namenInputs),
         h("div", { style: "height:10px" }), h("button", { onclick: async () => { const u = {}; KS.forEach((k, i) => u[`spiel/markt/kandidaten/${k}/name`] = namenInputs[i].value.trim().slice(0, 20) || `Kandidat ${i + 1}`); await DB.update(u); msg("Namen gespeichert."); } }, "Namen speichern")),
       h("div", { class: "card" }, h("h2", { text: "Einstellungen" }),
@@ -506,11 +508,11 @@ function ansichtLehrer() {
   }
 
   function render() {
-    if (!E || !M || !F) { app.replaceChildren(demoHinweis(), h("p", { class: "muted", text: "Richte Spiel ein …" })); return; }
+    if (!E || !M || !F) { rc(app, demoHinweis(), h("p", { class: "muted", text: "Richte Spiel ein …" })); return; }
     bauForms();
     const fr = frageListe(), iq = imQuartal(), quartalVoll = iq >= E.fragenProQuartal;
     const nr = M.frageNr, a = A[nr] || {};
-    live.replaceChildren(
+    rc(live, 
       h("div", { class: "card" }, h("h1", { text: "Spielleitung" }),
         h("div", { class: "row" },
           h("span", { class: "pill " + (M.handelOffen ? "open" : "closed"), text: M.handelOffen ? "Handel offen" : "Handel gestoppt" }),
@@ -533,7 +535,7 @@ function ansichtLehrer() {
         Object.keys(S).length ? h("table", {}, h("tr", {}, h("th", { text: "Spitzname" }), h("th", { text: "Bargeld" }), h("th", { text: "Vermögen" })),
           Object.values(S).sort((x, y) => vermoegen(y, M) - vermoegen(x, M)).map(p => h("tr", {}, h("td", { text: p.name }), h("td", { text: eur(p.cash) }), h("td", { text: eur(vermoegen(p, M)) }))))
           : h("p", { class: "muted", text: "Noch niemand beigetreten." })));
-    if (!app.contains(live)) app.replaceChildren(demoHinweis() || "", live, forms);
+    if (!app.contains(live)) rc(app, demoHinweis() || "", live, forms);
   }
   render();
 }
