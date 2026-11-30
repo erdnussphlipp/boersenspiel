@@ -79,7 +79,7 @@ if (SUPABASE.url && SUPABASE.key) {
   // Ein "Dokument" = eine Tabellenzeile. Welche Pfadtiefe ein Dokument ist:
   const docKey = p => {
     const s = teile(p);
-    const n = ["einstellungen", "fragen"].includes(s[1]) ? 2 : ["antworten", "spieler"].includes(s[1]) ? 3 : s[1] === "markt" ? (s[2] === "kandidaten" ? 4 : 3) : 2;
+    const n = ["einstellungen", "fragen"].includes(s[1]) ? 2 : ["antworten", "spieler", "bestand"].includes(s[1]) ? 3 : s[1] === "markt" ? (s[2] === "kandidaten" ? 4 : 3) : 2;
     return s.length >= n ? s.slice(0, n).join("/") : null;
   };
   const assemble = p => {
@@ -178,8 +178,8 @@ if (SUPABASE.url && SUPABASE.key) {
 }
 
 /* ================= 3) GRUNDDATEN ================= */
-const KS = ["k1", "k2", "k3", "k4"];
-const STANDARD = { startkurs: 10, startbudget: 100, gebuehr: 0.5, kurswirkung: 1, dividende: 0.25, maxProOrder: 5, wartezeit: 3, fragenProQuartal: 4, mindestkurs: 1, spanneMin: 5, spanneMax: 20, sekProFrage: 30, quartalsPause: 60 };
+let KS = ["k1", "k2", "k3", "k4"]; // wird aus dem Markt übernommen (2 bis 6 Kandidaten)
+const STANDARD = { startkurs: 10, startbudget: 100, gebuehr: 0.5, kurswirkung: 1, dividende: 0.25, maxProOrder: 5, wartezeit: 3, fragenProQuartal: 4, mindestkurs: 1, spanneMin: 5, spanneMax: 20, sekProFrage: 30, quartalsPause: 60, anzahlKandidaten: 4 };
 const STANDARD_FRAGEN = [
   ["Wie viele Spieler einer Mannschaft stehen beim Fußball auf dem Platz?", ["9", "10", "11", "12"], 2],
   ["In welchem Jahr fiel die Berliner Mauer?", ["1987", "1989", "1990", "1991"], 1],
@@ -255,6 +255,13 @@ const KATALOGE = Object.fromEntries(Object.entries({
     ["Kultur & Geografie", "Durch wie viele Hauptstädte fließt die Donau?", ["2", "3", "4", "5"], 2]
   ]
 }).map(([stufe, liste]) => [stufe, liste.map(([thema, text, optionen, richtig]) => ({ thema, text, optionen, richtig }))]));
+const alsText = liste => liste.map(f => [f.text, ...f.optionen, ABC[f.richtig]].join(" ; ")).join("\n");
+const BOTS = {
+  sam: { name: "Sport-Sam", info: "stark bei Sport", staerken: { "Sport & Freizeit": 0.95 }, sonst: 0.35 },
+  pia: { name: "Prof. Pia", info: "stark bei Natur & Technik", staerken: { "Natur & Technik": 0.95, "Geschichte & Politik": 0.3 }, sonst: 0.6 },
+  gustav: { name: "Geschichts-Gustav", info: "stark bei Geschichte & Politik", staerken: { "Geschichte & Politik": 0.95, "Wirtschaft & Finanzen": 0.7, "Sport & Freizeit": 0.15 }, sonst: 0.55 },
+  benni: { name: "Bluff-Benni", info: "selbstsicher, liegt oft daneben", staerken: {}, sonst: 0.3 }
+};
 
 const r2 = x => Math.round(x * 100) / 100;
 const eur = x => (x ?? 0).toLocaleString("de-DE", { style: "currency", currency: "EUR" });
@@ -276,7 +283,11 @@ function h(tag, props = {}, ...kids) {
   return el;
 }
 const rc = (el, ...k) => el.replaceChildren(...k.flat().filter(x => x != null && x !== false));
-const bereit = M => !!(M && M.kandidaten && KS.every(k => M.kandidaten[k]));
+const bereit = M => {
+  const ids = Object.keys(M?.kandidaten || {}).filter(k => M.kandidaten[k]?.name).sort();
+  if (ids.length < 2) return false;
+  KS = ids; return true;
+};
 function countdown(M, cls = "pill") {
   if (M?.auto?.pausiert && !M.auto.laeuft) return h("span", { class: cls, text: "⏸ Pause nach den Quartalszahlen" });
   if (!M?.auto?.laeuft || !M.auto.bis) return null;
@@ -300,10 +311,10 @@ function spark(verlauf = []) {
   svg.append(pl); return svg;
 }
 function vermoegen(p, M) { return r2((p.cash || 0) + KS.reduce((s, k) => s + (p.aktien?.[k] || 0) * (M?.kandidaten?.[k]?.kurs || 0), 0)); }
-function neuerMarkt(E, namen = []) {
-  const kandidaten = {};
-  KS.forEach((k, i) => kandidaten[k] = { name: namen[i] || `Kandidat ${i + 1}`, kurs: E.startkurs, startkurs: E.startkurs, verlauf: [E.startkurs], score: 0 });
-  return { phase: "laeuft", frageNr: 0, handelOffen: false, quartal: 1, quartalStartFrage: 1, kandidaten, frageAktuell: null, zeichnungOffen: false, ipo: null, auto: null };
+function neuerMarkt(E, namen = [], bots = []) {
+  const kandidaten = {}, n = Math.min(6, Math.max(2, E.anzahlKandidaten ?? 4));
+  for (let i = 0; i < n; i++) kandidaten["k" + (i + 1)] = { name: namen[i] || `Kandidat ${i + 1}`, bot: bots[i] || null, kurs: E.startkurs, startkurs: E.startkurs, verlauf: [E.startkurs], score: 0 };
+  return { phase: "laeuft", frageNr: 0, handelOffen: false, quartal: 1, quartalStartFrage: 1, kandidaten, frageAktuell: null, zeichnungOffen: false, ipo: null, auto: null, anzeige: null };
 }
 function quartalsBerichte(M) { return Object.values(M?.berichte || {}).sort((a, b) => a.quartal - b.quartal); }
 
@@ -352,9 +363,11 @@ function ansichtSchueler() {
         const kosten = r2(n * kurs + E.gebuehr);
         if (p.cash < kosten) { fehler = `Nicht genug Geld (benötigt ${eur(kosten)}).`; return; }
         p.cash = r2(p.cash - kosten); p.aktien[k] = hab + n;
+        p.bilanz = p.bilanz || {}; const b = p.bilanz[k] = p.bilanz[k] || { aus: 0, ein: 0 }; b.aus = r2(b.aus + kosten);
       } else {
         if (hab < n) { fehler = "Du hast nicht so viele Aktien."; return; }
         p.cash = r2(p.cash + n * kurs - E.gebuehr); p.aktien[k] = hab - n;
+        p.bilanz = p.bilanz || {}; const b = p.bilanz[k] = p.bilanz[k] || { aus: 0, ein: 0 }; b.ein = r2(b.ein + n * kurs - E.gebuehr);
       }
       p.letzteOrder = jetzt; fehler = null; return p;
     });
@@ -445,7 +458,8 @@ function ansichtSchueler() {
         h("button", { class: "sec", onclick: () => { menge = Math.max(1, menge - 1); render(); } }, "–"),
         h("span", { text: menge }),
         h("button", { class: "sec", onclick: () => { menge = Math.min(max, menge + 1); render(); } }, "+"))),
-      h("div", { class: "muted", text: `Gebühr pro Order: ${eur(E.gebuehr)} · max. ${max} Stück` })));
+      h("div", { class: "muted", text: `Gebühr pro Order: ${eur(E.gebuehr)} · max. ${max} Stück` }),
+      h("div", { class: "muted", text: "Dividende: Für jede richtige Antwort eines Kandidaten zählen die Aktien, die du besitzt, wenn die nächste Frage startet." })));
 
     const berichte = quartalsBerichte(M);
     app.append(h("div", { class: "grid" }, KS.map(k => {
@@ -482,9 +496,9 @@ function ansichtKandidat() {
   function render() {
     rc(app, demoHinweis());
     if (!M) return app.append(h("div", { class: "card" }, h("p", { class: "muted", text: "Warte auf das Spiel …" })));
-    if (!k || !M.kandidaten[k]) {
+    if (!k || !M.kandidaten[k] || M.kandidaten[k].bot) {
       return app.append(h("div", { class: "card" }, h("h1", { text: "Ich bin Kandidat/in …" }),
-        KS.map(id => h("button", { class: "opt sec", onclick: () => { k = id; localStorage.setItem("boersenspiel-kandidat", id); folgen(); render(); } }, M.kandidaten[id].name))));
+        KS.map(id => h("button", { class: "opt sec", disabled: !!M.kandidaten[id].bot, onclick: () => { k = id; localStorage.setItem("boersenspiel-kandidat", id); folgen(); render(); } }, M.kandidaten[id].bot ? `🤖 ${M.kandidaten[id].name} (spielt automatisch)` : M.kandidaten[id].name))));
     }
     const c = M.kandidaten[k];
     app.append(h("div", { class: "card" }, h("div", { class: "row", style: "justify-content:space-between" },
@@ -531,6 +545,7 @@ function ansichtBeamer() {
       return app.append(h("div", { class: "card" }, h("h1", { text: "🏆 Endstand" }),
         h("table", {}, h("tr", {}, h("th", { text: "#" }), h("th", { text: "Anleger" }), h("th", { text: "Vermögen" })),
           rang.map((r, i) => h("tr", {}, h("td", { text: i + 1 }), h("td", { text: r.name }), h("td", { text: eur(r.v) }))))),
+        ...[M.anzeige?.details ? plTabelle() : null, M.anzeige?.fonds ? fondsKarte() : null].filter(Boolean),
         kandidatenKacheln(true));
     }
     if (M.frageAktuell) app.append(h("div", { class: "card" }, h("div", { class: "muted", text: `Frage ${M.frageAktuell.nr}` + (M.frageAktuell.thema ? ` · ${M.frageAktuell.thema}` : "") }), h("div", { class: "frage", text: M.frageAktuell.text }),
@@ -545,6 +560,44 @@ function ansichtBeamer() {
             h("td", {}, h("strong", { text: `${ber.reduce((s, b) => s + b.richtig[k], 0)}/${ber.reduce((s, b) => s + b.anzahl, 0)}` })))))));
     }
     app.append(mitspielerKarte());
+  }
+  const plus = v => (v > 0.004 ? "+" : "") + eur(v);
+  const farbe = v => `color:var(${v > 0.004 ? "--up" : v < -0.004 ? "--down" : "--muted"});font-weight:700`;
+  function plTabelle() {
+    const zeilen = Object.values(S).map(p => {
+      const pl = {}; let ges = 0;
+      KS.forEach(k => { const b = p.bilanz?.[k] || { aus: 0, ein: 0 }; pl[k] = r2(b.ein - b.aus + (p.aktien?.[k] || 0) * M.kandidaten[k].kurs); ges += pl[k]; });
+      return { name: p.name, pl, ges: r2(ges) };
+    }).sort((a, b) => b.ges - a.ges);
+    const zelle = v => h("td", { style: farbe(v), text: plus(v) });
+    return h("div", { class: "card" }, h("h2", { text: "📋 Gewinn und Verlust je Aktie" }),
+      h("div", { style: "overflow-x:auto" }, h("table", {}, h("tr", {}, h("th", { text: "Anleger" }), KS.map(k => h("th", { text: M.kandidaten[k].name })), h("th", { text: "Gesamt" })),
+        zeilen.map(z => h("tr", {}, h("td", { text: z.name }), KS.map(k => zelle(z.pl[k])), zelle(z.ges))))));
+  }
+  function fondsKarte() {
+    const B = E.startbudget, n = KS.length, ber = quartalsBerichte(M);
+    let endwert = 0;
+    const zeilen = KS.map(k => {
+      const c = M.kandidaten[k], anteile = (B / n) / c.startkurs;
+      const div = ber.reduce((s, b) => s + (b.richtig?.[k] || 0) * b.dividende * anteile, 0);
+      const wert = anteile * c.kurs + div; endwert += wert;
+      return { name: c.name, start: c.startkurs, ende: c.kurs, wert: r2(wert) };
+    });
+    endwert = r2(endwert);
+    const anleger = Object.values(S).map(p => ({ name: p.name, v: vermoegen(p, M) })).sort((a, b) => b.v - a.v);
+    const schnitt = anleger.length ? r2(anleger.reduce((a, p) => a + p.v, 0) / anleger.length) : 0;
+    const besser = anleger.filter(p => p.v > endwert).length;
+    return h("div", { class: "card" }, h("h2", { text: "🧺 Was wäre, wenn …? Der Klassen-Fonds" }),
+      h("p", { text: `Der Fonds hätte zu Beginn ${eur(B)} gleichmäßig auf alle ${n} Kandidaten verteilt, ${eur(B / n)} pro Kandidat, zum Startkurs gekauft und bis zum Ende behalten. Keine Käufe, keine Verkäufe, keine Gebühren.` }),
+      h("div", { class: "row" }, h("span", { class: "big", text: eur(endwert) }), h("span", { class: "big", style: farbe(endwert - B), text: `(${plus(r2(endwert - B))})` })),
+      h("table", {}, h("tr", {}, h("th", { text: "Kandidat" }), h("th", { text: "Startkurs" }), h("th", { text: "Endkurs" }), h("th", { text: "Wert im Fonds (inkl. Dividende)" })),
+        zeilen.map(z => h("tr", {}, h("td", { text: z.name }), h("td", { text: eur(z.start) }), h("td", { text: eur(z.ende) }), h("td", { style: farbe(z.wert - B / n), text: eur(z.wert) })))),
+      anleger.length ? h("div", { style: "margin-top:12px" },
+        h("p", {}, "Bestes Ergebnis der Klasse: ", h("strong", { text: `${anleger[0].name} mit ${eur(anleger[0].v)}` })),
+        h("p", {}, "Schwächstes Ergebnis: ", h("strong", { text: `${anleger.at(-1).name} mit ${eur(anleger.at(-1).v)}` })),
+        h("p", {}, "Durchschnitt der Klasse: ", h("strong", { text: eur(schnitt) })),
+        h("p", { class: "big", text: `${besser} von ${anleger.length} Anlegern lagen über dem Fonds.` })) : null,
+      h("p", { class: "muted", text: "Gedankenexperiment: Der Fonds hat nicht selbst gehandelt, er ist mit den Kursen der Klasse nachgerechnet." }));
   }
   function mitspielerKarte() {
     const namen = Object.values(S).map(p => p.name).sort((a, b) => a.localeCompare(b, "de"));
@@ -565,7 +618,7 @@ function ansichtBeamer() {
 
 /* ================= 7) LEHRKRAFT ================= */
 function ansichtLehrer(nurSteuerung = false) {
-  let E = null, M = null, F = null, S = {}, A = {}, formsGebaut = false, eingerichtet = false;
+  let E = null, M = null, F = null, S = {}, A = {}, formsGebaut = false, eingerichtet = false, formsAnzahl = 0, fragenFeld = null;
   const live = h("div"), forms = h("div");
   DB.listen("spiel/einstellungen", v => { E = v; if (!v && !eingerichtet && !nurSteuerung) { eingerichtet = true; einrichten(); } render(); });
   DB.listen("spiel/markt", v => { M = bereit(v) ? v : null; render(); });
@@ -580,16 +633,26 @@ function ansichtLehrer(nurSteuerung = false) {
   const frageListe = () => Array.isArray(F) ? F : Object.values(F || {});
   const imQuartal = () => M.frageNr >= M.quartalStartFrage ? M.frageNr - M.quartalStartFrage + 1 : 0;
 
+  // Dividende pro Frage: Es zählt der Aktienbestand beim Start der nächsten Frage (bzw. bei den Quartalszahlen).
+  async function bestandMerken(nr) {
+    if (!nr || await DB.get(`spiel/bestand/${nr}`)) return;
+    const b = { _: 1 };
+    Object.entries(S).forEach(([id, p]) => { b[id] = {}; KS.forEach(k => b[id][k] = p.aktien?.[k] || 0); });
+    await DB.set(`spiel/bestand/${nr}`, b);
+  }
   async function naechsteFrage() {
     const fr = frageListe(), nr = M.frageNr + 1;
     if (nr > fr.length) return msg("Keine weiteren Fragen.");
+    await bestandMerken(M.frageNr);
     await DB.update({ "spiel/markt/frageNr": nr, "spiel/markt/frageAktuell": { nr, text: fr[nr - 1].text, optionen: fr[nr - 1].optionen, thema: fr[nr - 1].thema ?? null } });
   }
   async function quartal() {
     const fr = frageListe(), von = M.quartalStartFrage, bis = M.frageNr, anzahl = bis - von + 1;
     if (anzahl < 1) return msg("In diesem Quartal gab es noch keine Frage.");
-    const richtig = {}; KS.forEach(k => richtig[k] = 0);
-    for (let n = von; n <= bis; n++) { const a = A[n] || {}; KS.forEach(k => { if (a[k] != null && a[k] === fr[n - 1].richtig) richtig[k]++; }); }
+    await bestandMerken(bis);
+    const bestand = (await DB.get("spiel/bestand")) || {};
+    const richtig = {}, treffer = {}; KS.forEach(k => richtig[k] = 0);
+    for (let n = von; n <= bis; n++) { const a = A[n] || {}; treffer[n] = {}; KS.forEach(k => { treffer[n][k] = a[k] != null && a[k] === fr[n - 1].richtig; if (treffer[n][k]) richtig[k]++; }); }
     const u = {};
     KS.forEach(k => u[`spiel/markt/kandidaten/${k}/score`] = (M.kandidaten[k].score || 0) + richtig[k]);
     u[`spiel/markt/berichte/q${M.quartal}`] = { quartal: M.quartal, anzahl, richtig, dividende: E.dividende };
@@ -597,11 +660,46 @@ function ansichtLehrer(nurSteuerung = false) {
     await DB.update(u);
     for (const id of Object.keys(S)) await DB.txn(`spiel/spieler/${id}`, p => {
       if (!p) return p;
-      const d = r2(KS.reduce((s, k) => s + (p.aktien?.[k] || 0) * richtig[k] * E.dividende, 0));
-      p.cash = r2(p.cash + d); p.dividenden = r2((p.dividenden || 0) + d); p.letzteDividende = d; return p;
+      const dk = {}; KS.forEach(k => { let st = 0; for (let n = von; n <= bis; n++) if (treffer[n][k]) st += bestand[n]?.[id]?.[k] || 0; dk[k] = r2(st * E.dividende); });
+      const d = r2(KS.reduce((s, k) => s + dk[k], 0));
+      p.cash = r2(p.cash + d); p.dividenden = r2((p.dividenden || 0) + d); p.letzteDividende = d;
+      p.bilanz = p.bilanz || {}; KS.forEach(k => { if (dk[k]) { const b = p.bilanz[k] = p.bilanz[k] || { aus: 0, ein: 0 }; b.ein = r2(b.ein + dk[k]); } });
+      return p;
     });
     if (M.auto?.laeuft) await DB.set("spiel/markt/auto", { laeuft: false, bis: 0, pausiert: true });
     msg("Quartalszahlen veröffentlicht, Dividenden ausgezahlt.");
+  }
+  const aktiverKatalog = () => { const t = JSON.stringify(frageListe().map(f => f.text)); return Object.keys(KATALOGE).find(s => JSON.stringify(KATALOGE[s].map(f => f.text)) === t) || null; };
+  async function ladeKatalog(stufe) {
+    const aktiv = aktiverKatalog();
+    if (aktiv === stufe) return;
+    if (M.frageNr > 0 && !confirm("Das Spiel läuft schon. Trotzdem die Fragen wechseln?")) return;
+    if (!aktiv && M.frageNr === 0 && !confirm("Deine eigenen Fragen werden dabei ersetzt. Fortfahren?")) return;
+    await DB.set("spiel/fragen", KATALOGE[stufe]);
+    if (fragenFeld) fragenFeld.value = alsText(KATALOGE[stufe]);
+    msg(`Fragenkatalog Klasse ${stufe} geladen.`);
+  }
+  function katalogKarte() {
+    const aktiv = aktiverKatalog();
+    return h("div", { class: "card" }, h("h2", { text: "Fragenkatalog" }),
+      h("div", { class: "row" }, Object.keys(KATALOGE).map(s => h("button", { class: aktiv === s ? "" : "sec", onclick: () => ladeKatalog(s) }, `${aktiv === s ? "✓ " : ""}Klasse ${s}`)),
+        aktiv ? null : h("span", { class: "pill", text: "Eigene Fragen aktiv" })),
+      h("p", { class: "muted", text: "Je 16 Fragen in 4 Themenblöcken, ein Thema pro Quartal. Ein Klick lädt den Katalog sofort." }));
+  }
+  const botGeplant = new Set();
+  function botsPruefen() {
+    if (!E || !M || !F || M.phase === "ende" || !M.frageAktuell) return;
+    const nr = M.frageAktuell.nr, f = frageListe()[nr - 1]; if (!f) return;
+    KS.forEach(k => {
+      const bot = BOTS[M.kandidaten[k]?.bot], schluessel = `${nr}-${k}`;
+      if (!bot || A[nr]?.[k] != null || botGeplant.has(schluessel)) return;
+      botGeplant.add(schluessel);
+      setTimeout(async () => {
+        const p = bot.staerken[f.thema] ?? bot.sonst, falsch = [0, 1, 2, 3].filter(i => i !== f.richtig);
+        const wahl = Math.random() < p ? f.richtig : falsch[Math.floor(Math.random() * falsch.length)];
+        await DB.txn(`spiel/antworten/${nr}/${k}`, cur => cur == null ? wahl : undefined);
+      }, 1500 + Math.random() * Math.min(4000, Math.max(0, ((E.sekProFrage ?? 30) - 3) * 1000)));
+    });
   }
   const naechsterSchritt = (nr, iq) => { const len = frageListe().length; return iq >= E.fragenProQuartal || (nr >= len && iq > 0) ? "Quartalszahlen" : nr >= len ? "Spielende" : "Nächste Frage"; };
   async function autoStarten() {
@@ -620,7 +718,7 @@ function ansichtLehrer(nurSteuerung = false) {
     else { await naechsteFrage(); naechstes = naechsterSchritt(nr + 1, iq + 1); }
     await DB.txn("spiel/markt/auto", a => a && a.laeuft ? { laeuft: true, bis: Date.now() + warte * 1000, naechstes } : undefined);
   }
-  setInterval(() => autoSchritt().catch(() => {}), 1000);
+  setInterval(() => { autoSchritt().catch(() => {}); botsPruefen(); }, 1000);
   async function zeichnungSchliessen() {
     await DB.set("spiel/markt/zeichnungOffen", false);
     await new Promise(r => setTimeout(r, 1500));
@@ -633,7 +731,7 @@ function ansichtLehrer(nurSteuerung = false) {
     for (const id of Object.keys(S)) await DB.txn(`spiel/spieler/${id}`, p => {
       if (!p) return p;
       p.aktien = p.aktien || {}; const liste = [];
-      KS.forEach(k => { const n = Math.floor((p.zeichnung?.[k] || 0) / preis[k]); if (n > 0) { p.aktien[k] = (p.aktien[k] || 0) + n; p.cash = r2(p.cash - n * preis[k]); liste.push(`${n} × ${M.kandidaten[k].name}`); } });
+      KS.forEach(k => { const n = Math.floor((p.zeichnung?.[k] || 0) / preis[k]); if (n > 0) { p.aktien[k] = (p.aktien[k] || 0) + n; p.cash = r2(p.cash - n * preis[k]); p.bilanz = p.bilanz || {}; const b = p.bilanz[k] = p.bilanz[k] || { aus: 0, ein: 0 }; b.aus = r2(b.aus + n * preis[k]); liste.push(`${n} × ${M.kandidaten[k].name}`); } });
       p.zuteilungText = liste.length ? `Zugeteilt beim Börsengang: ${liste.join(", ")}` : "Beim Börsengang hast du keine Aktien gezeichnet.";
       delete p.zeichnung; return p;
     });
@@ -643,38 +741,44 @@ function ansichtLehrer(nurSteuerung = false) {
     await DB.update(u);
     msg("Börsengang abgeschlossen: Ausgabepreise stehen fest. Jetzt den Handel öffnen.");
   }
-  async function neuesSpiel() {
-    if (!confirm("Neues Spiel starten? Alle Anleger, Antworten und Kurse werden gelöscht.")) return;
-    const namen = KS.map(k => M?.kandidaten?.[k]?.name);
-    await DB.update({ "spiel/markt": neuerMarkt(E, namen), "spiel/spieler": null, "spiel/antworten": null });
+  async function neuesSpiel(ohneFrage = false) {
+    if (!ohneFrage && !confirm("Neues Spiel starten? Alle Anleger, Antworten und Kurse werden gelöscht.")) return;
+    const alt = KS.map(k => M?.kandidaten?.[k]);
+    await DB.update({ "spiel/markt": neuerMarkt(E, alt.map(c => c?.name), alt.map(c => c?.bot)), "spiel/spieler": null, "spiel/antworten": null, "spiel/bestand": null });
   }
 
   function bauForms() {
     if (formsGebaut || !E || !M || !F) return;
-    formsGebaut = true;
+    formsGebaut = true; formsAnzahl = KS.length;
     // Kandidaten
     const namenInputs = KS.map(k => h("input", { value: M.kandidaten[k].name, maxlength: 20 }));
+    const botWahlen = KS.map((k, i) => {
+      const s = h("select", { onchange: () => { const b = BOTS[s.value], alt = namenInputs[i].value.trim(); if (b && (!alt || alt === `Kandidat ${i + 1}` || Object.values(BOTS).some(x => x.name === alt))) namenInputs[i].value = b.name; } },
+        h("option", { value: "", text: "👤 Mensch (Schüler/in)" }), Object.entries(BOTS).map(([id, b]) => h("option", { value: id, text: `🤖 ${b.name} (${b.info})` })));
+      s.value = M.kandidaten[k].bot || ""; return s;
+    });
+    const anzahlWahl = h("select", { onchange: async () => {
+      const n = +anzahlWahl.value; if (n === KS.length) return;
+      if (!confirm(`Auf ${n} Kandidaten umstellen? Das startet ein neues Spiel: Anleger, Antworten und Kurse werden gelöscht.`)) { anzahlWahl.value = String(KS.length); return; }
+      E = { ...E, anzahlKandidaten: n }; await DB.set("spiel/einstellungen/anzahlKandidaten", n); await neuesSpiel(true); msg(`Jetzt mit ${n} Kandidaten.`);
+    } }, [2, 3, 4, 5, 6].map(n => h("option", { value: n, text: `${n} Kandidaten` })));
+    anzahlWahl.value = String(KS.length);
     // Einstellungen
     const felder = [["startbudget", "Startkapital (€)"], ["startkurs", "Startkurs (€)"], ["gebuehr", "Ordergebühr (€)"], ["kurswirkung", "Kursbewegung pro Aktie (%)"],
       ["dividende", "Dividende pro richtige Antwort und Aktie (€)"], ["maxProOrder", "Max. Stück pro Order"], ["wartezeit", "Wartezeit zwischen Orders (s)"], ["fragenProQuartal", "Fragen pro Quartal"], ["mindestkurs", "Mindestkurs (€)"], ["spanneMin", "Preisspanne Börsengang: von (€)"], ["spanneMax", "Preisspanne Börsengang: bis (€)"], ["sekProFrage", "Automatik: Sekunden pro Frage"]];
     const einst = {}; felder.forEach(([k]) => einst[k] = h("input", { type: "number", step: "any", value: E[k] ?? STANDARD[k] }));
     // Fragen
-    const ta = h("textarea", {}); const alsText = liste => liste.map(f => [f.text, ...f.optionen, ABC[f.richtig]].join(" ; ")).join("\n"); ta.value = alsText(frageListe());
-    const katalogWahl = h("select", {}, Object.keys(KATALOGE).map(k => h("option", { value: k, text: `Klasse ${k}` })));
+    const ta = h("textarea", {}); fragenFeld = ta; ta.value = alsText(frageListe());
     rc(forms,
-      h("div", { class: "card" }, h("h2", { text: "Fragenkatalog wählen" }),
-        h("p", { class: "muted", text: "Je 16 Fragen in 4 Themenblöcken, ein Thema pro Quartal. Beim Laden werden die Fragen unten ersetzt." }),
-        h("div", { class: "row" }, h("div", { style: "flex:1;min-width:160px" }, katalogWahl),
-          h("button", { onclick: async () => {
-            if (M.frageNr > 0 && !confirm("Das Spiel läuft schon. Trotzdem neue Fragen laden?")) return;
-            const neu = KATALOGE[katalogWahl.value]; await DB.set("spiel/fragen", neu); ta.value = alsText(neu); msg(`Fragenkatalog Klasse ${katalogWahl.value} geladen (${neu.length} Fragen).`);
-          } }, "Katalog laden"))),
-      h("div", { class: "card" }, h("h2", { text: "Kandidaten (nur Spitznamen)" }), h("div", { class: "grid" }, namenInputs),
-        h("div", { style: "height:10px" }), h("button", { onclick: async () => { const u = {}; KS.forEach((k, i) => u[`spiel/markt/kandidaten/${k}/name`] = namenInputs[i].value.trim().slice(0, 20) || `Kandidat ${i + 1}`); await DB.update(u); msg("Namen gespeichert."); } }, "Namen speichern")),
+      h("div", { class: "card" }, h("h2", { text: "Kandidaten" }),
+        h("div", { class: "row" }, h("div", { style: "min-width:180px" }, anzahlWahl), h("span", { class: "muted", text: "Normalerweise spielen echte Schüler. Bots nur für den Notfall." })),
+        h("div", { style: "height:10px" }),
+        h("div", { class: "grid" }, KS.map((k, i) => h("div", { class: "tile" }, h("label", { text: `Kandidat ${i + 1}: Spitzname` }), namenInputs[i], h("div", { style: "height:6px" }), h("label", { text: "Wer spielt?" }), botWahlen[i]))),
+        h("div", { style: "height:10px" }), h("button", { onclick: async () => { const u = {}; KS.forEach((k, i) => { u[`spiel/markt/kandidaten/${k}/name`] = namenInputs[i].value.trim().slice(0, 20) || `Kandidat ${i + 1}`; u[`spiel/markt/kandidaten/${k}/bot`] = botWahlen[i].value || null; }); await DB.update(u); msg("Kandidaten gespeichert."); } }, "Kandidaten speichern")),
       h("div", { class: "card" }, h("h2", { text: "Einstellungen" }),
         h("div", { class: "grid" }, felder.map(([k, l]) => h("div", {}, h("label", { text: l }), einst[k]))),
         h("p", { class: "muted", text: "Startkapital und Startkurs wirken erst beim nächsten neuen Spiel." }),
-        h("button", { onclick: async () => { const n = {}; for (const [k] of felder) { const v = parseFloat(einst[k].value); if (!(v >= 0)) return msg(`Ungültiger Wert: ${k}`); n[k] = v; } await DB.set("spiel/einstellungen", n); msg("Einstellungen gespeichert."); } }, "Einstellungen speichern")),
+        h("button", { onclick: async () => { const n = {}; for (const [k] of felder) { const v = parseFloat(einst[k].value); if (!(v >= 0)) return msg(`Ungültiger Wert: ${k}`); n[k] = v; } await DB.set("spiel/einstellungen", { ...E, ...n }); msg("Einstellungen gespeichert."); } }, "Einstellungen speichern")),
       h("div", { class: "card" }, h("h2", { text: "Fragen" }),
         h("p", { class: "muted", text: "Eine Frage pro Zeile: Frage ; Antwort A ; Antwort B ; Antwort C ; Antwort D ; richtiger Buchstabe" }), ta,
         h("div", { style: "height:10px" }),
@@ -696,6 +800,7 @@ function ansichtLehrer(nurSteuerung = false) {
   function render() {
     if (nurSteuerung) return;
     if (!E || !M || !F) { rc(app, demoHinweis(), h("p", { class: "muted", text: "Richte Spiel ein …" })); return; }
+    if (formsGebaut && formsAnzahl !== KS.length) formsGebaut = false;
     bauForms();
     const fr = frageListe(), iq = imQuartal(), quartalVoll = iq >= E.fragenProQuartal;
     const nr = M.frageNr, a = A[nr] || {};
@@ -715,13 +820,16 @@ function ansichtLehrer(nurSteuerung = false) {
           h("button", { disabled: M.phase === "ende" || iq < 1, onclick: quartal, style: quartalVoll ? "outline:3px solid var(--warn)" : "" }, "📊 Quartalszahlen veröffentlichen"),
           h("button", { class: M.auto?.laeuft ? "sell" : M.auto?.pausiert ? "buy" : "sec", disabled: M.phase === "ende" || !!M.zeichnungOffen, onclick: () => M.auto?.laeuft ? DB.set("spiel/markt/auto", { laeuft: false, bis: 0 }) : autoStarten() }, M.auto?.laeuft ? "⏸ Automatik anhalten" : M.auto?.pausiert ? "▶ Automatik fortsetzen" : "⏱ Automatik starten"),
           h("button", { class: "sec", disabled: M.phase === "ende", onclick: async () => { if (confirm("Spiel beenden und Endstand zeigen?")) await DB.update({ "spiel/markt/phase": "ende", "spiel/markt/handelOffen": false, "spiel/markt/auto": null }); } }, "🏁 Spiel beenden"),
-          h("button", { class: "sec", onclick: neuesSpiel }, "↺ Neues Spiel")),
+          h("button", { class: "sec", onclick: () => neuesSpiel() }, "↺ Neues Spiel"),
+          M.phase === "ende" ? h("button", { class: M.anzeige?.details ? "" : "sec", onclick: () => DB.set("spiel/markt/anzeige/details", !M.anzeige?.details) }, M.anzeige?.details ? "📋 Gewinn/Verlust ausblenden" : "📋 Gewinn/Verlust je Aktie am Beamer zeigen") : null,
+          M.phase === "ende" ? h("button", { class: M.anzeige?.fonds ? "" : "sec", onclick: () => DB.set("spiel/markt/anzeige/fonds", !M.anzeige?.fonds) }, M.anzeige?.fonds ? "🧺 Fonds-Vergleich ausblenden" : "🧺 Fonds-Vergleich am Beamer zeigen") : null),
         quartalVoll && M.phase !== "ende" ? h("p", { style: "color:var(--warn)", text: "Das Quartal ist voll: jetzt die Quartalszahlen veröffentlichen." }) : null,
         M.auto?.laeuft ? h("p", { class: "muted", text: `Automatik läuft: ${E.sekProFrage ?? 30} s pro Frage. Nach den Quartalszahlen hält sie an, bis du auf „Automatik fortsetzen“ klickst. Lass dieses Fenster oder den Beamer geöffnet.` }) : null,
         M.auto?.pausiert && !M.auto?.laeuft && M.phase !== "ende" ? h("p", { style: "color:var(--warn)", text: "Quartalszahlen sind veröffentlicht, die Automatik pausiert. Zeit für die Auswertung. Weiter mit „▶ Automatik fortsetzen“." }) : null),
+      katalogKarte(),
       nr ? h("div", { class: "card" }, h("h2", { text: `Frage ${nr}: ${fr[nr - 1]?.text ?? ""}` }),
         h("p", { class: "muted", text: `Richtig: ${ABC[fr[nr - 1]?.richtig]} (${fr[nr - 1]?.optionen?.[fr[nr - 1]?.richtig] ?? ""})` }),
-        h("table", {}, KS.map(k => h("tr", {}, h("td", { text: M.kandidaten[k].name }),
+        h("table", {}, KS.map(k => h("tr", {}, h("td", { text: M.kandidaten[k].name + (M.kandidaten[k].bot ? " 🤖" : "") }),
           h("td", { text: a[k] == null ? "⏳ noch keine Antwort" : `${ABC[a[k]]} ${a[k] === fr[nr - 1]?.richtig ? "✅" : "❌"}` }),
           h("td", { text: eur(M.kandidaten[k].kurs) }))))) : null,
       h("div", { class: "card" }, h("h2", { text: "Anleger (Live)" }),
