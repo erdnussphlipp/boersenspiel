@@ -147,7 +147,7 @@ if (SUPABASE.url && SUPABASE.key) {
   setInterval(() => alles().catch(() => {}), 15000); // Sicherheitsnetz, falls Live-Updates verloren gehen
   DB = {
     demo: false,
-    listen: (p, cb) => { listeners.push([p, cb]); cb(assemble(p)); },
+    listen: (p, cb) => { listeners.push([p, cb]); queueMicrotask(() => cb(assemble(p))); },
     set: setze,
     update: async u => { for (const [p, v] of Object.entries(u)) await setze(p, v); },
     get: async p => assemble(p),
@@ -169,7 +169,7 @@ if (SUPABASE.url && SUPABASE.key) {
   addEventListener("storage", e => { if (e.key === KEY) fire(); });
   DB = {
     demo: true,
-    listen: (p, cb) => { listeners.push([p, cb]); cb(clone(getP(read(), p)) ?? null); },
+    listen: (p, cb) => { listeners.push([p, cb]); queueMicrotask(() => cb(clone(getP(read(), p)) ?? null)); },
     set: async (p, v) => { const t = read(); setP(t, p, v); write(t); },
     update: async u => { const t = read(); for (const [p, v] of Object.entries(u)) setP(t, p, v); write(t); },
     get: async p => clone(getP(read(), p)) ?? null,
