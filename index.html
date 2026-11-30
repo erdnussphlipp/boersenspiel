@@ -179,7 +179,7 @@ if (SUPABASE.url && SUPABASE.key) {
 
 /* ================= 3) GRUNDDATEN ================= */
 const KS = ["k1", "k2", "k3", "k4"];
-const STANDARD = { startkurs: 10, startbudget: 100, gebuehr: 0.5, kurswirkung: 1, dividende: 0.25, maxProOrder: 5, wartezeit: 3, fragenProQuartal: 4, mindestkurs: 1, spanneMin: 5, spanneMax: 20 };
+const STANDARD = { startkurs: 10, startbudget: 100, gebuehr: 0.5, kurswirkung: 1, dividende: 0.25, maxProOrder: 5, wartezeit: 3, fragenProQuartal: 4, mindestkurs: 1, spanneMin: 5, spanneMax: 20, sekProFrage: 30, quartalsPause: 60 };
 const STANDARD_FRAGEN = [
   ["Wie viele Spieler einer Mannschaft stehen beim Fußball auf dem Platz?", ["9", "10", "11", "12"], 2],
   ["In welchem Jahr fiel die Berliner Mauer?", ["1987", "1989", "1990", "1991"], 1],
@@ -199,6 +199,62 @@ const STANDARD_FRAGEN = [
   ["In welcher Stadt steht der Zwinger?", ["Leipzig", "Dresden", "Bautzen", "Görlitz"], 1]
 ].map(([text, optionen, richtig]) => ({ text, optionen, richtig }));
 const ABC = ["A", "B", "C", "D"];
+const KATALOGE = Object.fromEntries(Object.entries({
+  "7/8": [
+    ["Sport & Freizeit", "Wie viele Spieler einer Mannschaft stehen beim Fußball auf dem Platz?", ["9", "10", "11", "12"], 2],
+    ["Sport & Freizeit", "Wie viele Ringe hat das olympische Symbol?", ["4", "5", "6", "7"], 1],
+    ["Sport & Freizeit", "In welcher Sportart gibt es den „Slam Dunk“?", ["Volleyball", "Handball", "Basketball", "Tennis"], 2],
+    ["Sport & Freizeit", "Wie viele Felder hat ein Schachbrett?", ["36", "49", "64", "81"], 2],
+    ["Natur & Technik", "Welcher Planet ist der Sonne am nächsten?", ["Venus", "Merkur", "Mars", "Erde"], 1],
+    ["Natur & Technik", "Wie viele Beine hat eine Spinne?", ["6", "8", "10", "12"], 1],
+    ["Natur & Technik", "Bei wie viel Grad Celsius gefriert Wasser (bei normalem Luftdruck)?", ["−10 °C", "0 °C", "4 °C", "10 °C"], 1],
+    ["Natur & Technik", "Welches Gas nehmen Pflanzen bei der Fotosynthese auf?", ["Sauerstoff", "Kohlenstoffdioxid", "Stickstoff", "Helium"], 1],
+    ["Geschichte & Politik", "In welchem Jahr fiel die Berliner Mauer?", ["1987", "1989", "1990", "1991"], 1],
+    ["Geschichte & Politik", "Wie viele Bundesländer hat Deutschland?", ["14", "15", "16", "17"], 2],
+    ["Geschichte & Politik", "Was ist die Landeshauptstadt von Sachsen?", ["Leipzig", "Chemnitz", "Dresden", "Bautzen"], 2],
+    ["Geschichte & Politik", "Wer war der erste Bundeskanzler der Bundesrepublik Deutschland?", ["Willy Brandt", "Konrad Adenauer", "Helmut Kohl", "Ludwig Erhard"], 1],
+    ["Kultur & Geografie", "Wer schrieb „Faust“?", ["Schiller", "Goethe", "Lessing", "Heine"], 1],
+    ["Kultur & Geografie", "Welcher Fluss fließt durch Dresden?", ["Oder", "Elbe", "Spree", "Saale"], 1],
+    ["Kultur & Geografie", "Wer malte die Mona Lisa?", ["Michelangelo", "Raffael", "Leonardo da Vinci", "Rembrandt"], 2],
+    ["Kultur & Geografie", "Was ist die Hauptstadt von Australien?", ["Sydney", "Melbourne", "Canberra", "Perth"], 2]
+  ],
+  "9/10": [
+    ["Sport & Freizeit", "Wie lange dauert ein reguläres Fußballspiel ohne Nachspielzeit?", ["80 Minuten", "90 Minuten", "100 Minuten", "120 Minuten"], 1],
+    ["Sport & Freizeit", "Wie viele Spieler einer Mannschaft stehen beim Volleyball auf dem Feld?", ["5", "6", "7", "8"], 1],
+    ["Sport & Freizeit", "Wie lang ist ein Marathon ungefähr?", ["21,1 km", "32,2 km", "42,2 km", "50 km"], 2],
+    ["Sport & Freizeit", "In welcher Stadt fanden 1972 Olympische Sommerspiele in Deutschland statt?", ["Berlin", "München", "Hamburg", "Stuttgart"], 1],
+    ["Natur & Technik", "Welches chemische Symbol hat Gold?", ["Ag", "Au", "Go", "Gd"], 1],
+    ["Natur & Technik", "Was misst man in Hertz?", ["Frequenz", "Stromstärke", "Druck", "Leistung"], 0],
+    ["Natur & Technik", "Welches Zellorganell gilt als „Kraftwerk der Zelle“?", ["Zellkern", "Ribosom", "Mitochondrium", "Vakuole"], 2],
+    ["Natur & Technik", "Wie schnell breitet sich Licht im Vakuum ungefähr aus?", ["300 km/s", "3.000 km/s", "300.000 km/s", "3.000.000 km/s"], 2],
+    ["Geschichte & Politik", "In welchem Jahr wurde die Bundesrepublik Deutschland gegründet?", ["1945", "1949", "1955", "1961"], 1],
+    ["Geschichte & Politik", "Welches Organ wählt die Bundeskanzlerin oder den Bundeskanzler?", ["Bundesrat", "Bundestag", "Bundesversammlung", "Bundesverfassungsgericht"], 1],
+    ["Geschichte & Politik", "In welchem Jahr begann der Erste Weltkrieg?", ["1904", "1914", "1918", "1939"], 1],
+    ["Geschichte & Politik", "Wofür steht die Abkürzung „EU“?", ["Europäische Union", "Europäische Unternehmen", "Euro-Union", "Europäischer Umweltrat"], 0],
+    ["Kultur & Geografie", "Welcher Komponist wurde in Bonn geboren?", ["Mozart", "Bach", "Beethoven", "Wagner"], 2],
+    ["Kultur & Geografie", "In welcher Stadt steht der Zwinger?", ["Leipzig", "Dresden", "Bautzen", "Görlitz"], 1],
+    ["Kultur & Geografie", "Welches ist der höchste Berg Deutschlands?", ["Brocken", "Zugspitze", "Feldberg", "Watzmann"], 1],
+    ["Kultur & Geografie", "Auf welchem Kontinent liegt der größte Teil Ägyptens?", ["Asien", "Afrika", "Europa", "Australien"], 1]
+  ],
+  "11/12": [
+    ["Wirtschaft & Finanzen", "Wie heißt der Gewinnanteil, den eine Aktiengesellschaft an ihre Aktionäre ausschüttet?", ["Zins", "Dividende", "Rendite", "Tilgung"], 1],
+    ["Wirtschaft & Finanzen", "Wofür steht die Abkürzung „DAX“?", ["Deutscher Aktienindex", "Deutsche Aktienbörse X", "Dachverband der Aktionäre", "Deutsche Aktien-Exchange"], 0],
+    ["Wirtschaft & Finanzen", "Wie nennt man eine längere Phase fallender Kurse an der Börse?", ["Bullenmarkt", "Bärenmarkt", "Seitwärtsmarkt", "Hochkonjunktur"], 1],
+    ["Wirtschaft & Finanzen", "Welche Institution ist für die Geldpolitik im Euroraum zuständig?", ["Deutsche Bundesbank", "Europäische Zentralbank", "Europäische Kommission", "Internationaler Währungsfonds"], 1],
+    ["Natur & Technik", "In welcher Einheit misst man die elektrische Ladung?", ["Volt", "Ampere", "Coulomb", "Ohm"], 2],
+    ["Natur & Technik", "Welches Element hat die Ordnungszahl 1?", ["Helium", "Wasserstoff", "Lithium", "Sauerstoff"], 1],
+    ["Natur & Technik", "Wer erhielt als erste Person zwei Nobelpreise?", ["Lise Meitner", "Marie Curie", "Rosalind Franklin", "Albert Einstein"], 1],
+    ["Natur & Technik", "Wie viele Chromosomen hat eine normale menschliche Körperzelle?", ["23", "44", "46", "48"], 2],
+    ["Geschichte & Politik", "In welchem Jahr trat das Grundgesetz in Kraft?", ["1945", "1949", "1953", "1990"], 1],
+    ["Geschichte & Politik", "Was schützt Artikel 1 des Grundgesetzes?", ["Meinungsfreiheit", "Menschenwürde", "Gleichheit vor dem Gesetz", "Asylrecht"], 1],
+    ["Geschichte & Politik", "Wie viele Stimmen hat jede Wählerin und jeder Wähler bei der Bundestagswahl?", ["1", "2", "3", "4"], 1],
+    ["Geschichte & Politik", "In welchem Jahr wurde der Vertrag von Maastricht unterzeichnet?", ["1957", "1989", "1992", "2002"], 2],
+    ["Kultur & Geografie", "Wer schrieb den Roman „Der Process“?", ["Thomas Mann", "Franz Kafka", "Hermann Hesse", "Bertolt Brecht"], 1],
+    ["Kultur & Geografie", "Welcher Epoche wird Goethes „Die Leiden des jungen Werthers“ zugeordnet?", ["Barock", "Aufklärung", "Sturm und Drang", "Romantik"], 2],
+    ["Kultur & Geografie", "Wo ist der offizielle Sitz des Europäischen Parlaments?", ["Brüssel", "Straßburg", "Luxemburg", "Den Haag"], 1],
+    ["Kultur & Geografie", "Durch wie viele Hauptstädte fließt die Donau?", ["2", "3", "4", "5"], 2]
+  ]
+}).map(([stufe, liste]) => [stufe, liste.map(([thema, text, optionen, richtig]) => ({ thema, text, optionen, richtig }))]));
 
 const r2 = x => Math.round(x * 100) / 100;
 const eur = x => (x ?? 0).toLocaleString("de-DE", { style: "currency", currency: "EUR" });
@@ -221,6 +277,13 @@ function h(tag, props = {}, ...kids) {
 }
 const rc = (el, ...k) => el.replaceChildren(...k.flat().filter(x => x != null && x !== false));
 const bereit = M => !!(M && M.kandidaten && KS.every(k => M.kandidaten[k]));
+function countdown(M, cls = "pill") {
+  if (!M?.auto?.laeuft || !M.auto.bis) return null;
+  const vorlage = `⏱ ${M.auto.naechstes || "Weiter"} in {s} s`;
+  const rest = Math.max(0, Math.ceil((M.auto.bis - Date.now()) / 1000));
+  return h("span", { class: cls, "data-bis": M.auto.bis, "data-vorlage": vorlage, text: vorlage.replace("{s}", rest) });
+}
+setInterval(() => document.querySelectorAll("[data-bis]").forEach(el => { el.textContent = el.dataset.vorlage.replace("{s}", Math.max(0, Math.ceil((+el.dataset.bis - Date.now()) / 1000))); }), 500);
 function msg(t) { const m = h("div", { class: "msg", text: t }); document.body.append(m); setTimeout(() => m.remove(), 2600); }
 function demoHinweis() { return DB.demo ? h("div", { class: "demo", text: "Demo-Modus: Daten bleiben nur in diesem Browser. Zum Testen mehrere Tabs öffnen." }) : null; }
 function qr(text, size = 140) { const d = h("div", { class: "qr" }); try { new QRCode(d, { text, width: size, height: size }); } catch { d.textContent = text; } return d; }
@@ -239,7 +302,7 @@ function vermoegen(p, M) { return r2((p.cash || 0) + KS.reduce((s, k) => s + (p.
 function neuerMarkt(E, namen = []) {
   const kandidaten = {};
   KS.forEach((k, i) => kandidaten[k] = { name: namen[i] || `Kandidat ${i + 1}`, kurs: E.startkurs, startkurs: E.startkurs, verlauf: [E.startkurs], score: 0 });
-  return { phase: "laeuft", frageNr: 0, handelOffen: false, quartal: 1, quartalStartFrage: 1, kandidaten, frageAktuell: null, zeichnungOffen: false, ipo: null };
+  return { phase: "laeuft", frageNr: 0, handelOffen: false, quartal: 1, quartalStartFrage: 1, kandidaten, frageAktuell: null, zeichnungOffen: false, ipo: null, auto: null };
 }
 function quartalsBerichte(M) { return Object.values(M?.berichte || {}).sort((a, b) => a.quartal - b.quartal); }
 
@@ -311,8 +374,13 @@ function ansichtSchueler() {
         const felder = {};
         zStatus = h("p", { class: "muted" });
         zeichnungKarte = h("div", {}, h("div", { class: "card" }, h("h1", { text: "📝 Zeichnungsphase (Börsengang)" }),
-          h("p", { text: `Gib an, wie viel Geld du in welche Kandidaten investieren willst (insgesamt höchstens ${eur(P.cash)}). Preisspanne: ${eur(E.spanneMin ?? 5)} bis ${eur(E.spanneMax ?? 20)} pro Aktie. Je mehr die Klasse zeichnet, desto höher wird der Ausgabepreis.` }), zStatus),
-          h("div", { class: "grid" }, KS.map(k => { felder[k] = h("input", { type: "number", min: 0, step: 1, value: P.zeichnung?.[k] ?? 0 }); return h("div", { class: "tile" }, h("h2", { text: M.kandidaten[k].name }), h("label", { text: "Betrag in €" }), felder[k]); })),
+          h("p", { text: `Bevor der Handel startet, kannst du Aktien vorbestellen („zeichnen“). Trag unten ein, wie viel Geld du in welchen Kandidaten stecken willst. Du hast ${eur(P.cash)}.` }),
+          h("ul", {},
+            h("li", { text: "Du musst nichts investieren: Du kannst alles setzen, nur einen Teil oder erst einmal abwarten, wie sich der Markt entwickelt." }),
+            h("li", { text: `Den Preis pro Aktie kennt noch niemand. Er wird erst am Ende festgelegt: Je mehr die Klasse für einen Kandidaten zeichnet, desto teurer wird seine Aktie (mindestens ${eur(E.spanneMin ?? 5)}, höchstens ${eur(E.spanneMax ?? 20)} pro Aktie). Du bekommst so viele ganze Aktien, wie in deinen Betrag passen. Der Rest bleibt dein Bargeld.` }),
+            h("li", { text: `Später kannst du jederzeit Aktien kaufen und verkaufen. Jede Order kostet ${eur(E.gebuehr)} Gebühr. Beim Börsengang zahlst du keine Gebühr.` })),
+          zStatus),
+          h("div", { class: "grid" }, KS.map(k => { felder[k] = h("input", { type: "number", min: 0, step: 1, value: P.zeichnung?.[k] ?? 0 }); return h("div", { class: "tile" }, h("h2", { text: M.kandidaten[k].name }), h("label", { text: "Betrag in € (0 = nichts zeichnen)" }), felder[k]); })),
           h("div", { style: "height:12px" }),
           h("button", { onclick: async () => {
             const z = {}; let summe = 0;
@@ -347,7 +415,7 @@ function ansichtSchueler() {
     app.append(h("div", { class: "card" },
       h("div", { class: "row", style: "justify-content:space-between" },
         h("div", {}, h("div", { class: "muted", text: P.name }), h("div", { class: "big", text: eur(P.cash) }), h("div", { class: "muted", text: `Bargeld · Depot: ${eur(depotwert)} · Gesamt: ${eur(vermoegen(P, M))}` })),
-        h("span", { class: "pill " + (M.handelOffen ? "open" : "closed"), text: M.handelOffen ? "Handel offen" : "Handel gestoppt" })),
+        h("span", { class: "pill " + (M.handelOffen ? "open" : "closed"), text: M.handelOffen ? "Handel offen" : "Handel gestoppt" }), countdown(M)),
       P.letzteDividende ? h("p", { class: "up", text: `Letzte Dividende: ${eur(P.letzteDividende)}` }) : null,
       P.zuteilungText && !M.frageNr ? h("p", { class: "muted", text: P.zuteilungText }) : null));
 
@@ -421,6 +489,7 @@ function ansichtKandidat() {
 function ansichtBeamer() {
   let E = null, M = null, S = {};
   app.parentElement.classList.add("beamer");
+  ansichtLehrer(true); // Beamer hält die Automatik mit am Laufen
   DB.listen("spiel/einstellungen", v => { E = v; render(); });
   DB.listen("spiel/markt", v => { M = bereit(v) ? v : null; render(); });
   DB.listen("spiel/spieler", v => { S = v || {}; render(); });
@@ -431,11 +500,11 @@ function ansichtBeamer() {
     app.append(h("div", { class: "card row", style: "justify-content:space-between" },
       h("div", {}, h("h1", { text: "📈 Klassen-Börse" }),
         h("div", { class: "row" }, h("span", { class: "pill " + (M.handelOffen ? "open" : "closed"), text: M.handelOffen ? "Handel offen" : "Handel gestoppt" }),
-          h("span", { class: "pill", text: `Quartal ${Math.min(M.quartal, 99)}` }), h("span", { class: "pill", text: `${anleger} Anleger` }))),
+          h("span", { class: "pill", text: M.phase === "ende" ? "Spiel beendet" : `Quartal ${M.quartal}` }), h("span", { class: "pill", text: `${anleger} Anleger` }), countdown(M))),
       h("div", { class: "row" }, h("div", { class: "muted", style: "max-width:180px", text: "Handy-Kamera drauf halten und mitspielen:" }), qr(link("schueler"), 130))));
 
     if (M.zeichnungOffen && M.phase !== "ende") return app.append(h("div", { class: "card" }, h("h1", { text: "📝 Zeichnungsphase – Börsengang" }),
-      h("p", { class: "frage", text: `Preisspanne ${eur(E.spanneMin ?? 5)} bis ${eur(E.spanneMax ?? 20)} pro Aktie` }),
+      h("p", { class: "frage", text: `Ausgabepreis pro Aktie: zwischen ${eur(E.spanneMin ?? 5)} und ${eur(E.spanneMax ?? 20)}` }),
       h("p", { text: `${Object.values(S).filter(p => p.zeichnung).length} von ${anleger} Anlegern haben gezeichnet. Wie viel, bleibt geheim, bis die Ausgabepreise feststehen.` })),
       h("div", { class: "grid" }, KS.map(k => h("div", { class: "tile" }, h("h2", { text: M.kandidaten[k].name }), h("div", { class: "muted", text: "Ausgabepreis folgt …" })))));
     if (M.ipo && !M.frageNr && M.phase !== "ende") app.append(h("div", { class: "card" }, h("h2", { text: "🔔 Börsengang abgeschlossen: Ausgabepreise" }),
@@ -448,7 +517,7 @@ function ansichtBeamer() {
           rang.map((r, i) => h("tr", {}, h("td", { text: i + 1 }), h("td", { text: r.name }), h("td", { text: eur(r.v) }))))),
         kandidatenKacheln(true));
     }
-    if (M.frageAktuell) app.append(h("div", { class: "card" }, h("div", { class: "muted", text: `Frage ${M.frageAktuell.nr}` }), h("div", { class: "frage", text: M.frageAktuell.text }),
+    if (M.frageAktuell) app.append(h("div", { class: "card" }, h("div", { class: "muted", text: `Frage ${M.frageAktuell.nr}` + (M.frageAktuell.thema ? ` · ${M.frageAktuell.thema}` : "") }), h("div", { class: "frage", text: M.frageAktuell.text }),
       h("div", { class: "optionen" }, M.frageAktuell.optionen.map((o, i) => h("div", { text: `${ABC[i]}: ${o}` })))));
     app.append(kandidatenKacheln(false));
     const ber = quartalsBerichte(M);
@@ -472,10 +541,10 @@ function ansichtBeamer() {
 }
 
 /* ================= 7) LEHRKRAFT ================= */
-function ansichtLehrer() {
+function ansichtLehrer(nurSteuerung = false) {
   let E = null, M = null, F = null, S = {}, A = {}, formsGebaut = false, eingerichtet = false;
   const live = h("div"), forms = h("div");
-  DB.listen("spiel/einstellungen", v => { E = v; if (!v && !eingerichtet) { eingerichtet = true; einrichten(); } render(); });
+  DB.listen("spiel/einstellungen", v => { E = v; if (!v && !eingerichtet && !nurSteuerung) { eingerichtet = true; einrichten(); } render(); });
   DB.listen("spiel/markt", v => { M = bereit(v) ? v : null; render(); });
   DB.listen("spiel/fragen", v => { F = v; render(); });
   DB.listen("spiel/spieler", v => { S = v || {}; render(); });
@@ -491,7 +560,7 @@ function ansichtLehrer() {
   async function naechsteFrage() {
     const fr = frageListe(), nr = M.frageNr + 1;
     if (nr > fr.length) return msg("Keine weiteren Fragen.");
-    await DB.update({ "spiel/markt/frageNr": nr, "spiel/markt/frageAktuell": { nr, text: fr[nr - 1].text, optionen: fr[nr - 1].optionen } });
+    await DB.update({ "spiel/markt/frageNr": nr, "spiel/markt/frageAktuell": { nr, text: fr[nr - 1].text, optionen: fr[nr - 1].optionen, thema: fr[nr - 1].thema ?? null } });
   }
   async function quartal() {
     const fr = frageListe(), von = M.quartalStartFrage, bis = M.frageNr, anzahl = bis - von + 1;
@@ -510,6 +579,24 @@ function ansichtLehrer() {
     });
     msg("Quartalszahlen veröffentlicht, Dividenden ausgezahlt.");
   }
+  const naechsterSchritt = (nr, iq) => { const len = frageListe().length; return iq >= E.fragenProQuartal || (nr >= len && iq > 0) ? "Quartalszahlen" : nr >= len ? "Spielende" : "Nächste Frage"; };
+  async function autoStarten() {
+    const u = { "spiel/markt/auto": { laeuft: true, bis: Date.now() + 5000, naechstes: naechsterSchritt(M.frageNr, imQuartal()) } };
+    if (!M.handelOffen) u["spiel/markt/handelOffen"] = true;
+    await DB.update(u);
+  }
+  async function autoSchritt() {
+    if (!E || !M || !F || M.phase === "ende" || M.zeichnungOffen || !M.auto?.laeuft || Date.now() < M.auto.bis) return;
+    const lock = await DB.txn("spiel/markt/auto", a => { if (!a || !a.laeuft || Date.now() < a.bis) return; a.bis = Date.now() + 8000; return a; });
+    if (!lock) return;
+    const nr = M.frageNr, iq = imQuartal(), len = frageListe().length;
+    let warte = E.sekProFrage ?? 30, naechstes;
+    if (iq >= E.fragenProQuartal || (nr >= len && iq > 0)) { await quartal(); warte = E.quartalsPause ?? 60; naechstes = naechsterSchritt(nr, 0); }
+    else if (nr >= len) { await DB.update({ "spiel/markt/auto": null, "spiel/markt/phase": "ende", "spiel/markt/handelOffen": false }); return; }
+    else { await naechsteFrage(); naechstes = naechsterSchritt(nr + 1, iq + 1); }
+    await DB.txn("spiel/markt/auto", a => a && a.laeuft ? { laeuft: true, bis: Date.now() + warte * 1000, naechstes } : undefined);
+  }
+  setInterval(() => autoSchritt().catch(() => {}), 1000);
   async function zeichnungSchliessen() {
     await DB.set("spiel/markt/zeichnungOffen", false);
     await new Promise(r => setTimeout(r, 1500));
@@ -545,11 +632,19 @@ function ansichtLehrer() {
     const namenInputs = KS.map(k => h("input", { value: M.kandidaten[k].name, maxlength: 20 }));
     // Einstellungen
     const felder = [["startbudget", "Startkapital (€)"], ["startkurs", "Startkurs (€)"], ["gebuehr", "Ordergebühr (€)"], ["kurswirkung", "Kursbewegung pro Aktie (%)"],
-      ["dividende", "Dividende pro richtige Antwort und Aktie (€)"], ["maxProOrder", "Max. Stück pro Order"], ["wartezeit", "Wartezeit zwischen Orders (s)"], ["fragenProQuartal", "Fragen pro Quartal"], ["mindestkurs", "Mindestkurs (€)"], ["spanneMin", "Preisspanne Börsengang: von (€)"], ["spanneMax", "Preisspanne Börsengang: bis (€)"]];
+      ["dividende", "Dividende pro richtige Antwort und Aktie (€)"], ["maxProOrder", "Max. Stück pro Order"], ["wartezeit", "Wartezeit zwischen Orders (s)"], ["fragenProQuartal", "Fragen pro Quartal"], ["mindestkurs", "Mindestkurs (€)"], ["spanneMin", "Preisspanne Börsengang: von (€)"], ["spanneMax", "Preisspanne Börsengang: bis (€)"], ["sekProFrage", "Automatik: Sekunden pro Frage"], ["quartalsPause", "Automatik: Handelszeit nach Quartalszahlen (s)"]];
     const einst = {}; felder.forEach(([k]) => einst[k] = h("input", { type: "number", step: "any", value: E[k] ?? STANDARD[k] }));
     // Fragen
-    const ta = h("textarea", {}); ta.value = frageListe().map(f => [f.text, ...f.optionen, ABC[f.richtig]].join(" ; ")).join("\n");
-    rc(forms, 
+    const ta = h("textarea", {}); const alsText = liste => liste.map(f => [f.text, ...f.optionen, ABC[f.richtig]].join(" ; ")).join("\n"); ta.value = alsText(frageListe());
+    const katalogWahl = h("select", {}, Object.keys(KATALOGE).map(k => h("option", { value: k, text: `Klasse ${k}` })));
+    rc(forms,
+      h("div", { class: "card" }, h("h2", { text: "Fragenkatalog wählen" }),
+        h("p", { class: "muted", text: "Je 16 Fragen in 4 Themenblöcken, ein Thema pro Quartal. Beim Laden werden die Fragen unten ersetzt." }),
+        h("div", { class: "row" }, h("div", { style: "flex:1;min-width:160px" }, katalogWahl),
+          h("button", { onclick: async () => {
+            if (M.frageNr > 0 && !confirm("Das Spiel läuft schon. Trotzdem neue Fragen laden?")) return;
+            const neu = KATALOGE[katalogWahl.value]; await DB.set("spiel/fragen", neu); ta.value = alsText(neu); msg(`Fragenkatalog Klasse ${katalogWahl.value} geladen (${neu.length} Fragen).`);
+          } }, "Katalog laden"))),
       h("div", { class: "card" }, h("h2", { text: "Kandidaten (nur Spitznamen)" }), h("div", { class: "grid" }, namenInputs),
         h("div", { style: "height:10px" }), h("button", { onclick: async () => { const u = {}; KS.forEach((k, i) => u[`spiel/markt/kandidaten/${k}/name`] = namenInputs[i].value.trim().slice(0, 20) || `Kandidat ${i + 1}`); await DB.update(u); msg("Namen gespeichert."); } }, "Namen speichern")),
       h("div", { class: "card" }, h("h2", { text: "Einstellungen" }),
@@ -560,12 +655,12 @@ function ansichtLehrer() {
         h("p", { class: "muted", text: "Eine Frage pro Zeile: Frage ; Antwort A ; Antwort B ; Antwort C ; Antwort D ; richtiger Buchstabe" }), ta,
         h("div", { style: "height:10px" }),
         h("button", { onclick: async () => {
-          const neu = [];
+          const neu = [], themen = Object.fromEntries(frageListe().map(f => [f.text, f.thema]));
           for (const [i, z] of ta.value.split("\n").map(z => z.trim()).filter(Boolean).entries()) {
             const t = z.split(";").map(s => s.trim());
             const ri = ABC.indexOf((t[5] || "").toUpperCase());
             if (t.length !== 6 || ri < 0 || t.slice(0, 5).some(s => !s)) return msg(`Zeile ${i + 1} hat nicht das richtige Format.`);
-            neu.push({ text: t[0], optionen: t.slice(1, 5), richtig: ri });
+            neu.push({ text: t[0], optionen: t.slice(1, 5), richtig: ri, thema: themen[t[0]] ?? null });
           }
           await DB.set("spiel/fragen", neu); msg(`${neu.length} Fragen gespeichert.`);
         } }, "Fragen speichern")),
@@ -575,6 +670,7 @@ function ansichtLehrer() {
   }
 
   function render() {
+    if (nurSteuerung) return;
     if (!E || !M || !F) { rc(app, demoHinweis(), h("p", { class: "muted", text: "Richte Spiel ein …" })); return; }
     bauForms();
     const fr = frageListe(), iq = imQuartal(), quartalVoll = iq >= E.fragenProQuartal;
@@ -586,16 +682,18 @@ function ansichtLehrer() {
           h("span", { class: "pill", text: M.phase === "ende" ? "Spiel beendet" : `Quartal ${M.quartal} · Frage ${iq}/${E.fragenProQuartal} im Quartal` }),
           h("span", { class: "pill", text: `Frage ${nr} von ${fr.length}` }),
           h("span", { class: "pill", text: `${Object.keys(S).length} Anleger` }),
-          M.zeichnungOffen ? h("span", { class: "pill open", text: `Zeichnungsphase: ${Object.values(S).filter(p => p.zeichnung).length} Zeichnungen` }) : null),
+          M.zeichnungOffen ? h("span", { class: "pill open", text: `Zeichnungsphase: ${Object.values(S).filter(p => p.zeichnung).length} Zeichnungen` }) : null, countdown(M)),
         h("div", { class: "row", style: "margin-top:12px" },
           M.zeichnungOffen ? h("button", { onclick: zeichnungSchliessen }, "🔔 Zeichnung schließen & Ausgabepreise festlegen")
             : (!M.ipo && nr === 0 && M.phase !== "ende" ? h("button", { class: "sec", onclick: () => DB.update({ "spiel/markt/zeichnungOffen": true, "spiel/markt/handelOffen": false }) }, "📝 Zeichnungsphase starten") : null),
           h("button", { class: M.handelOffen ? "sell" : "buy", disabled: M.phase === "ende" || !!M.zeichnungOffen, onclick: () => DB.set("spiel/markt/handelOffen", !M.handelOffen) }, M.handelOffen ? "⏸ Handel stoppen" : "▶ Handel öffnen"),
           h("button", { disabled: M.phase === "ende" || !!M.zeichnungOffen || quartalVoll || nr >= fr.length, onclick: naechsteFrage }, "Nächste Frage ▶"),
           h("button", { disabled: M.phase === "ende" || iq < 1, onclick: quartal, style: quartalVoll ? "outline:3px solid var(--warn)" : "" }, "📊 Quartalszahlen veröffentlichen"),
-          h("button", { class: "sec", disabled: M.phase === "ende", onclick: async () => { if (confirm("Spiel beenden und Endstand zeigen?")) await DB.update({ "spiel/markt/phase": "ende", "spiel/markt/handelOffen": false }); } }, "🏁 Spiel beenden"),
+          h("button", { class: M.auto?.laeuft ? "sell" : "sec", disabled: M.phase === "ende" || !!M.zeichnungOffen, onclick: () => M.auto?.laeuft ? DB.set("spiel/markt/auto", { laeuft: false, bis: 0 }) : autoStarten() }, M.auto?.laeuft ? "⏸ Automatik anhalten" : "⏱ Automatik starten"),
+          h("button", { class: "sec", disabled: M.phase === "ende", onclick: async () => { if (confirm("Spiel beenden und Endstand zeigen?")) await DB.update({ "spiel/markt/phase": "ende", "spiel/markt/handelOffen": false, "spiel/markt/auto": null }); } }, "🏁 Spiel beenden"),
           h("button", { class: "sec", onclick: neuesSpiel }, "↺ Neues Spiel")),
-        quartalVoll && M.phase !== "ende" ? h("p", { style: "color:var(--warn)", text: "Das Quartal ist voll: jetzt die Quartalszahlen veröffentlichen." }) : null),
+        quartalVoll && M.phase !== "ende" ? h("p", { style: "color:var(--warn)", text: "Das Quartal ist voll: jetzt die Quartalszahlen veröffentlichen." }) : null,
+        M.auto?.laeuft ? h("p", { class: "muted", text: `Automatik läuft: ${E.sekProFrage ?? 30} s pro Frage, ${E.quartalsPause ?? 60} s Handelszeit nach den Quartalszahlen. Lass dieses Fenster oder den Beamer geöffnet. Du kannst jederzeit von Hand eingreifen.` }) : null),
       nr ? h("div", { class: "card" }, h("h2", { text: `Frage ${nr}: ${fr[nr - 1]?.text ?? ""}` }),
         h("p", { class: "muted", text: `Richtig: ${ABC[fr[nr - 1]?.richtig]} (${fr[nr - 1]?.optionen?.[fr[nr - 1]?.richtig] ?? ""})` }),
         h("table", {}, KS.map(k => h("tr", {}, h("td", { text: M.kandidaten[k].name }),
