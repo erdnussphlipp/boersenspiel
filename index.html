@@ -241,7 +241,7 @@ function quartalsBerichte(M) { return Object.values(M?.berichte || {}).sort((a, 
 
 /* ================= 4) SCHÜLER ================= */
 function ansichtSchueler() {
-  let E = null, M = null, P = null, menge = 1, ich = localStorage.getItem("boersenspiel-id");
+  let joinKarte = null, E = null, M = null, P = null, menge = 1, ich = localStorage.getItem("boersenspiel-id");
   DB.listen("spiel/einstellungen", v => { E = v; render(); });
   DB.listen("spiel/markt", v => { M = bereit(v) ? v : null; render(); });
   const meinListener = () => DB.listen(`spiel/spieler/${ich}`, v => {
@@ -291,6 +291,17 @@ function ansichtSchueler() {
   }
 
   function render() {
+    if (E && M && (!ich || !P)) {
+      if (!joinKarte) {
+        const inp = h("input", { placeholder: "Spitzname (keine echten Namen!)", maxlength: 20 });
+        joinKarte = h("div", { class: "card" }, h("h1", { text: "Börsenspiel – Mitspielen" }),
+          h("p", { class: "muted", text: `Du bekommst ${eur(E.startbudget)} Startkapital.` }),
+          inp, h("div", { style: "height:10px" }), h("button", { onclick: () => beitreten(inp.value) }, "Beitreten"));
+      }
+      if (!app.contains(joinKarte)) rc(app, demoHinweis(), joinKarte);
+      return;
+    }
+    joinKarte = null;
     rc(app, demoHinweis());
     if (!E || !M) return app.append(h("div", { class: "card" }, h("h1", { text: "Börsenspiel" }), h("p", { class: "muted", text: "Warte, bis die Lehrkraft das Spiel startet …" })));
     if (!ich || !P) {
