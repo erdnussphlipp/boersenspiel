@@ -278,6 +278,7 @@ function h(tag, props = {}, ...kids) {
 const rc = (el, ...k) => el.replaceChildren(...k.flat().filter(x => x != null && x !== false));
 const bereit = M => !!(M && M.kandidaten && KS.every(k => M.kandidaten[k]));
 function countdown(M, cls = "pill") {
+  if (M?.auto?.pausiert && !M.auto.laeuft) return h("span", { class: cls, text: "⏸ Pause nach den Quartalszahlen" });
   if (!M?.auto?.laeuft || !M.auto.bis) return null;
   const vorlage = `⏱ ${M.auto.naechstes || "Weiter"} in {s} s`;
   const rest = Math.max(0, Math.ceil((M.auto.bis - Date.now()) / 1000));
@@ -311,21 +312,32 @@ function ansichtSchueler() {
   let joinKarte = null, zeichnungKarte = null, zStatus = null, E = null, M = null, P = null, menge = 1, ich = localStorage.getItem("boersenspiel-id");
   DB.listen("spiel/einstellungen", v => { E = v; render(); });
   DB.listen("spiel/markt", v => { M = bereit(v) ? v : null; render(); });
-  const meinListener = () => DB.listen(`spiel/spieler/${ich}`, v => {
-    P = v;
-    if (!v && ich && M) { localStorage.removeItem("boersenspiel-id"); ich = null; }
-    render();
-  });
+  let tritt = false;
+  const meinListener = () => {
+    const meine = ich;
+    DB.listen(`spiel/spieler/${meine}`, v => {
+      if (meine !== ich) return; // Zuhörer einer früheren Anmeldung: ignorieren
+      P = v;
+      if (!v && M && !tritt) { localStorage.removeItem("boersenspiel-id"); ich = null; }
+      render();
+    });
+  };
   if (ich) meinListener();
 
   async function beitreten(name) {
+    if (tritt || (ich && P)) return;
     name = name.trim().slice(0, 20);
     if (!name) return msg("Bitte einen Spitznamen eingeben.");
-    ich = "s" + Math.random().toString(36).slice(2, 10);
-    localStorage.setItem("boersenspiel-id", ich);
-    const aktien = {}; KS.forEach(k => aktien[k] = 0);
-    await DB.set(`spiel/spieler/${ich}`, { name, cash: E.startbudget, aktien, dividenden: 0, letzteOrder: 0 });
-    meinListener();
+    tritt = true;
+    try {
+      const neu = "s" + Math.random().toString(36).slice(2, 10);
+      const aktien = {}; KS.forEach(k => aktien[k] = 0);
+      const erg = await DB.set(`spiel/spieler/${neu}`, { name, cash: E.startbudget, aktien, dividenden: 0, letzteOrder: 0 });
+      if (erg && erg.ok === false) throw new Error("nicht gespeichert");
+      ich = neu; localStorage.setItem("boersenspiel-id", ich);
+      meinListener();
+    } catch (e) { msg("Beitritt hat nicht geklappt, bitte nochmal tippen."); }
+    finally { tritt = false; }
   }
 
   async function handeln(k, n, kauf) {
@@ -363,7 +375,7 @@ function ansichtSchueler() {
         const inp = h("input", { placeholder: "Spitzname (keine echten Namen!)", maxlength: 20 });
         joinKarte = h("div", { class: "card" }, h("h1", { text: "Börsenspiel – Mitspielen" }),
           h("p", { class: "muted", text: `Du bekommst ${eur(E.startbudget)} Startkapital.` }),
-          inp, h("div", { style: "height:10px" }), h("button", { onclick: () => beitreten(inp.value) }, "Beitreten"));
+          inp, h("div", { style: "height:10px" }), h("button", { onclick: async e => { e.target.disabled = true; e.target.textContent = "Trete bei …"; await beitreten(inp.value); e.target.disabled = false; e.target.textContent = "Beitreten"; } }, "Beitreten"));
       }
       if (!app.contains(joinKarte)) rc(app, demoHinweis(), joinKarte);
       return;
@@ -371,8 +383,17 @@ function ansichtSchueler() {
     joinKarte = null;
     if (E && M && P && M.zeichnungOffen && M.phase !== "ende") {
       if (!zeichnungKarte) {
-        const felder = {};
+        const felder = {}; let timer = null;
         zStatus = h("p", { class: "muted" });
+        const speichern = async still => {
+          const z = {}; let summe = 0;
+          for (const k of KS) { const v = Math.max(0, Math.floor(parseFloat(felder[k].value) || 0)); z[k] = v; summe += v; }
+          if (summe > P.cash) { zStatus.textContent = `⚠ Zu viel: ${eur(summe)} von ${eur(P.cash)}. Bitte Beträge verringern.`; if (!still) msg(zStatus.textContent); return; }
+          const r = await DB.txn(`spiel/spieler/${ich}`, p => { if (!p) return p; p.zeichnung = z; return p; });
+          if (!r) { zStatus.textContent = "⚠ Nicht gespeichert, bitte nochmal tippen."; return; }
+          if (!still) msg("Zeichnung gespeichert. Du kannst sie bis zum Ende der Phase noch ändern.");
+        };
+        const speichernBald = () => { clearTimeout(timer); zStatus.textContent = "… wird gespeichert"; timer = setTimeout(() => speichern(true), 700); };
         zeichnungKarte = h("div", {}, h("div", { class: "card" }, h("h1", { text: "📝 Zeichnungsphase (Börsengang)" }),
           h("p", { text: `Bevor der Handel startet, kannst du Aktien vorbestellen („zeichnen“). Trag unten ein, wie viel Geld du in welchen Kandidaten stecken willst. Du hast ${eur(P.cash)}.` }),
           h("ul", {},
@@ -380,18 +401,13 @@ function ansichtSchueler() {
             h("li", { text: `Den Preis pro Aktie kennt noch niemand. Er wird erst am Ende festgelegt: Je mehr die Klasse für einen Kandidaten zeichnet, desto teurer wird seine Aktie (mindestens ${eur(E.spanneMin ?? 5)}, höchstens ${eur(E.spanneMax ?? 20)} pro Aktie). Du bekommst so viele ganze Aktien, wie in deinen Betrag passen. Der Rest bleibt dein Bargeld.` }),
             h("li", { text: `Später kannst du jederzeit Aktien kaufen und verkaufen. Jede Order kostet ${eur(E.gebuehr)} Gebühr. Beim Börsengang zahlst du keine Gebühr.` })),
           zStatus),
-          h("div", { class: "grid" }, KS.map(k => { felder[k] = h("input", { type: "number", min: 0, step: 1, value: P.zeichnung?.[k] ?? 0 }); return h("div", { class: "tile" }, h("h2", { text: M.kandidaten[k].name }), h("label", { text: "Betrag in € (0 = nichts zeichnen)" }), felder[k]); })),
+          h("div", { class: "grid" }, KS.map(k => { felder[k] = h("input", { type: "number", min: 0, step: 1, inputmode: "numeric", value: P.zeichnung?.[k] ?? 0, oninput: speichernBald }); return h("div", { class: "tile" }, h("h2", { text: M.kandidaten[k].name }), h("label", { text: "Betrag in € (0 = nichts zeichnen)" }), felder[k]); })),
           h("div", { style: "height:12px" }),
-          h("button", { onclick: async () => {
-            const z = {}; let summe = 0;
-            for (const k of KS) { const v = Math.max(0, Math.floor(parseFloat(felder[k].value) || 0)); z[k] = v; summe += v; }
-            if (summe > P.cash) return msg(`Zu viel: ${eur(summe)} von ${eur(P.cash)}.`);
-            const r = await DB.txn(`spiel/spieler/${ich}`, p => { if (!p) return p; p.zeichnung = z; return p; });
-            msg(r ? "Zeichnung gespeichert. Du kannst sie bis zum Ende der Phase noch ändern." : "Hat nicht geklappt, bitte nochmal.");
-          } }, "Zeichnung abgeben"));
+          h("button", { onclick: () => { clearTimeout(timer); speichern(false); } }, "Zeichnung speichern"));
       }
       const zs = P.zeichnung ? KS.reduce((a, k) => a + (P.zeichnung[k] || 0), 0) : 0;
-      zStatus.textContent = P.zeichnung ? `✓ Abgegeben: ${eur(zs)}` : "Noch keine Zeichnung abgegeben.";
+      if (!zStatus.textContent.startsWith("…") && !zStatus.textContent.startsWith("⚠")) zStatus.textContent = P.zeichnung ? `✓ Gespeichert: ${eur(zs)} (Änderungen werden automatisch übernommen)` : "Noch nichts gezeichnet. Deine Beträge werden automatisch gespeichert.";
+      else if (P.zeichnung && zStatus.textContent.startsWith("…")) zStatus.textContent = `✓ Gespeichert: ${eur(zs)} (Änderungen werden automatisch übernommen)`;
       if (!app.contains(zeichnungKarte)) rc(app, demoHinweis(), zeichnungKarte);
       return;
     }
@@ -506,7 +522,7 @@ function ansichtBeamer() {
     if (M.zeichnungOffen && M.phase !== "ende") return app.append(h("div", { class: "card" }, h("h1", { text: "📝 Zeichnungsphase – Börsengang" }),
       h("p", { class: "frage", text: `Ausgabepreis pro Aktie: zwischen ${eur(E.spanneMin ?? 5)} und ${eur(E.spanneMax ?? 20)}` }),
       h("p", { text: `${Object.values(S).filter(p => p.zeichnung).length} von ${anleger} Anlegern haben gezeichnet. Wie viel, bleibt geheim, bis die Ausgabepreise feststehen.` })),
-      h("div", { class: "grid" }, KS.map(k => h("div", { class: "tile" }, h("h2", { text: M.kandidaten[k].name }), h("div", { class: "muted", text: "Ausgabepreis folgt …" })))));
+      h("div", { class: "grid" }, KS.map(k => h("div", { class: "tile" }, h("h2", { text: M.kandidaten[k].name }), h("div", { class: "muted", text: "Ausgabepreis folgt …" })))), mitspielerKarte());
     if (M.ipo && !M.frageNr && M.phase !== "ende") app.append(h("div", { class: "card" }, h("h2", { text: "🔔 Börsengang abgeschlossen: Ausgabepreise" }),
       h("div", { class: "grid" }, KS.map(k => h("div", {}, h("strong", { text: M.kandidaten[k].name }), h("div", { text: `${eur(M.ipo.preis[k])} · Nachfrage ${eur(M.ipo.nachfrage[k])}` }))))));
 
@@ -522,11 +538,18 @@ function ansichtBeamer() {
     app.append(kandidatenKacheln(false));
     const ber = quartalsBerichte(M);
     if (ber.length) {
-      const b = ber.at(-1);
-      app.append(h("div", { class: "card" }, h("h2", { text: `Quartalszahlen Q${b.quartal}` }),
-        h("p", { class: "muted", text: `Dividende: ${eur(b.dividende)} pro Aktie und richtiger Antwort` }),
-        h("div", { class: "grid" }, KS.map(k => h("div", {}, h("strong", { text: M.kandidaten[k].name }), h("div", { text: `${b.richtig[k]} von ${b.anzahl} richtig` }))))));
+      app.append(h("div", { class: "card" }, h("h2", { text: "📊 Quartalszahlen" }),
+        h("p", { class: "muted", text: `Richtige Antworten pro Quartal · Dividende: ${eur(ber.at(-1).dividende)} pro Aktie und richtiger Antwort` }),
+        h("table", {}, h("tr", {}, h("th", { text: "Kandidat" }), ber.map(b => h("th", { text: `Q${b.quartal}` })), h("th", { text: "Gesamt" })),
+          KS.map(k => h("tr", {}, h("td", { text: M.kandidaten[k].name }), ber.map(b => h("td", { text: `${b.richtig[k]}/${b.anzahl}` })),
+            h("td", {}, h("strong", { text: `${ber.reduce((s, b) => s + b.richtig[k], 0)}/${ber.reduce((s, b) => s + b.anzahl, 0)}` })))))));
     }
+    app.append(mitspielerKarte());
+  }
+  function mitspielerKarte() {
+    const namen = Object.values(S).map(p => p.name).sort((a, b) => a.localeCompare(b, "de"));
+    return h("div", { class: "card" }, h("h2", { text: `👥 Mitspieler (${namen.length})` }),
+      namen.length ? h("div", { class: "row" }, namen.map(n => h("span", { class: "pill", text: n }))) : h("p", { class: "muted", text: "Noch niemand beigetreten." }));
   }
   function kandidatenKacheln(ende) {
     return h("div", { class: "grid" }, KS.map(k => {
@@ -577,6 +600,7 @@ function ansichtLehrer(nurSteuerung = false) {
       const d = r2(KS.reduce((s, k) => s + (p.aktien?.[k] || 0) * richtig[k] * E.dividende, 0));
       p.cash = r2(p.cash + d); p.dividenden = r2((p.dividenden || 0) + d); p.letzteDividende = d; return p;
     });
+    if (M.auto?.laeuft) await DB.set("spiel/markt/auto", { laeuft: false, bis: 0, pausiert: true });
     msg("Quartalszahlen veröffentlicht, Dividenden ausgezahlt.");
   }
   const naechsterSchritt = (nr, iq) => { const len = frageListe().length; return iq >= E.fragenProQuartal || (nr >= len && iq > 0) ? "Quartalszahlen" : nr >= len ? "Spielende" : "Nächste Frage"; };
@@ -591,7 +615,7 @@ function ansichtLehrer(nurSteuerung = false) {
     if (!lock) return;
     const nr = M.frageNr, iq = imQuartal(), len = frageListe().length;
     let warte = E.sekProFrage ?? 30, naechstes;
-    if (iq >= E.fragenProQuartal || (nr >= len && iq > 0)) { await quartal(); warte = E.quartalsPause ?? 60; naechstes = naechsterSchritt(nr, 0); }
+    if (iq >= E.fragenProQuartal || (nr >= len && iq > 0)) { await quartal(); return; }
     else if (nr >= len) { await DB.update({ "spiel/markt/auto": null, "spiel/markt/phase": "ende", "spiel/markt/handelOffen": false }); return; }
     else { await naechsteFrage(); naechstes = naechsterSchritt(nr + 1, iq + 1); }
     await DB.txn("spiel/markt/auto", a => a && a.laeuft ? { laeuft: true, bis: Date.now() + warte * 1000, naechstes } : undefined);
@@ -632,7 +656,7 @@ function ansichtLehrer(nurSteuerung = false) {
     const namenInputs = KS.map(k => h("input", { value: M.kandidaten[k].name, maxlength: 20 }));
     // Einstellungen
     const felder = [["startbudget", "Startkapital (€)"], ["startkurs", "Startkurs (€)"], ["gebuehr", "Ordergebühr (€)"], ["kurswirkung", "Kursbewegung pro Aktie (%)"],
-      ["dividende", "Dividende pro richtige Antwort und Aktie (€)"], ["maxProOrder", "Max. Stück pro Order"], ["wartezeit", "Wartezeit zwischen Orders (s)"], ["fragenProQuartal", "Fragen pro Quartal"], ["mindestkurs", "Mindestkurs (€)"], ["spanneMin", "Preisspanne Börsengang: von (€)"], ["spanneMax", "Preisspanne Börsengang: bis (€)"], ["sekProFrage", "Automatik: Sekunden pro Frage"], ["quartalsPause", "Automatik: Handelszeit nach Quartalszahlen (s)"]];
+      ["dividende", "Dividende pro richtige Antwort und Aktie (€)"], ["maxProOrder", "Max. Stück pro Order"], ["wartezeit", "Wartezeit zwischen Orders (s)"], ["fragenProQuartal", "Fragen pro Quartal"], ["mindestkurs", "Mindestkurs (€)"], ["spanneMin", "Preisspanne Börsengang: von (€)"], ["spanneMax", "Preisspanne Börsengang: bis (€)"], ["sekProFrage", "Automatik: Sekunden pro Frage"]];
     const einst = {}; felder.forEach(([k]) => einst[k] = h("input", { type: "number", step: "any", value: E[k] ?? STANDARD[k] }));
     // Fragen
     const ta = h("textarea", {}); const alsText = liste => liste.map(f => [f.text, ...f.optionen, ABC[f.richtig]].join(" ; ")).join("\n"); ta.value = alsText(frageListe());
@@ -689,19 +713,21 @@ function ansichtLehrer(nurSteuerung = false) {
           h("button", { class: M.handelOffen ? "sell" : "buy", disabled: M.phase === "ende" || !!M.zeichnungOffen, onclick: () => DB.set("spiel/markt/handelOffen", !M.handelOffen) }, M.handelOffen ? "⏸ Handel stoppen" : "▶ Handel öffnen"),
           h("button", { disabled: M.phase === "ende" || !!M.zeichnungOffen || quartalVoll || nr >= fr.length, onclick: naechsteFrage }, "Nächste Frage ▶"),
           h("button", { disabled: M.phase === "ende" || iq < 1, onclick: quartal, style: quartalVoll ? "outline:3px solid var(--warn)" : "" }, "📊 Quartalszahlen veröffentlichen"),
-          h("button", { class: M.auto?.laeuft ? "sell" : "sec", disabled: M.phase === "ende" || !!M.zeichnungOffen, onclick: () => M.auto?.laeuft ? DB.set("spiel/markt/auto", { laeuft: false, bis: 0 }) : autoStarten() }, M.auto?.laeuft ? "⏸ Automatik anhalten" : "⏱ Automatik starten"),
+          h("button", { class: M.auto?.laeuft ? "sell" : M.auto?.pausiert ? "buy" : "sec", disabled: M.phase === "ende" || !!M.zeichnungOffen, onclick: () => M.auto?.laeuft ? DB.set("spiel/markt/auto", { laeuft: false, bis: 0 }) : autoStarten() }, M.auto?.laeuft ? "⏸ Automatik anhalten" : M.auto?.pausiert ? "▶ Automatik fortsetzen" : "⏱ Automatik starten"),
           h("button", { class: "sec", disabled: M.phase === "ende", onclick: async () => { if (confirm("Spiel beenden und Endstand zeigen?")) await DB.update({ "spiel/markt/phase": "ende", "spiel/markt/handelOffen": false, "spiel/markt/auto": null }); } }, "🏁 Spiel beenden"),
           h("button", { class: "sec", onclick: neuesSpiel }, "↺ Neues Spiel")),
         quartalVoll && M.phase !== "ende" ? h("p", { style: "color:var(--warn)", text: "Das Quartal ist voll: jetzt die Quartalszahlen veröffentlichen." }) : null,
-        M.auto?.laeuft ? h("p", { class: "muted", text: `Automatik läuft: ${E.sekProFrage ?? 30} s pro Frage, ${E.quartalsPause ?? 60} s Handelszeit nach den Quartalszahlen. Lass dieses Fenster oder den Beamer geöffnet. Du kannst jederzeit von Hand eingreifen.` }) : null),
+        M.auto?.laeuft ? h("p", { class: "muted", text: `Automatik läuft: ${E.sekProFrage ?? 30} s pro Frage. Nach den Quartalszahlen hält sie an, bis du auf „Automatik fortsetzen“ klickst. Lass dieses Fenster oder den Beamer geöffnet.` }) : null,
+        M.auto?.pausiert && !M.auto?.laeuft && M.phase !== "ende" ? h("p", { style: "color:var(--warn)", text: "Quartalszahlen sind veröffentlicht, die Automatik pausiert. Zeit für die Auswertung. Weiter mit „▶ Automatik fortsetzen“." }) : null),
       nr ? h("div", { class: "card" }, h("h2", { text: `Frage ${nr}: ${fr[nr - 1]?.text ?? ""}` }),
         h("p", { class: "muted", text: `Richtig: ${ABC[fr[nr - 1]?.richtig]} (${fr[nr - 1]?.optionen?.[fr[nr - 1]?.richtig] ?? ""})` }),
         h("table", {}, KS.map(k => h("tr", {}, h("td", { text: M.kandidaten[k].name }),
           h("td", { text: a[k] == null ? "⏳ noch keine Antwort" : `${ABC[a[k]]} ${a[k] === fr[nr - 1]?.richtig ? "✅" : "❌"}` }),
           h("td", { text: eur(M.kandidaten[k].kurs) }))))) : null,
       h("div", { class: "card" }, h("h2", { text: "Anleger (Live)" }),
-        Object.keys(S).length ? h("table", {}, h("tr", {}, h("th", { text: "Spitzname" }), h("th", { text: "Bargeld" }), h("th", { text: "Vermögen" })),
-          Object.values(S).sort((x, y) => vermoegen(y, M) - vermoegen(x, M)).map(p => h("tr", {}, h("td", { text: p.name }), h("td", { text: eur(p.cash) }), h("td", { text: eur(vermoegen(p, M)) }))))
+        Object.keys(S).length ? h("table", {}, h("tr", {}, h("th", { text: "Spitzname" }), h("th", { text: "Bargeld" }), h("th", { text: "Vermögen" }), h("th", { text: "" })),
+          Object.entries(S).sort(([, x], [, y]) => vermoegen(y, M) - vermoegen(x, M)).map(([id, p]) => h("tr", {}, h("td", { text: p.name }), h("td", { text: eur(p.cash) }), h("td", { text: eur(vermoegen(p, M)) }),
+            h("td", {}, h("button", { class: "sec", title: "Aus dem Spiel entfernen", onclick: async () => { if (confirm(`„${p.name}“ aus dem Spiel entfernen?`)) { await DB.set(`spiel/spieler/${id}`, null); msg(`${p.name} wurde entfernt.`); } } }, "✕")))))
           : h("p", { class: "muted", text: "Noch niemand beigetreten." })));
     if (!app.contains(live)) rc(app, demoHinweis() || "", live, forms);
   }
